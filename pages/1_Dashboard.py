@@ -598,7 +598,8 @@ if not top_directors.empty:
     )
 
     fig_directors.update_traces(
-        textposition='inside'
+        textposition="inside",
+        textangle=0
     )
     fig_directors.update_layout(
         xaxis_title="Number of Movies",
