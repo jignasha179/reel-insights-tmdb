@@ -91,6 +91,72 @@ movie_genre_data = movie_genre_data.merge(
     how="inner"
 )
 
+available_genres = sorted(
+    genres["genre_name"].dropna().unique().tolist()
+)
+available_languages = ["All"] + sorted(
+    movies["original_language"].dropna().unique().tolist()
+)
+valid_years = movies["release_year"].dropna()
+year_min = int(valid_years.min()) if not valid_years.empty else None
+year_max = int(valid_years.max()) if not valid_years.empty else None
+
+if "selected_genres" not in st.session_state:
+    st.session_state.selected_genres = []
+if "dashboard_selected_language" not in st.session_state:
+    st.session_state.dashboard_selected_language = "All"
+if "dashboard_min_rating" not in st.session_state:
+    st.session_state.dashboard_min_rating = 0.0
+if (
+    year_min is not None
+    and "dashboard_selected_years" not in st.session_state
+):
+    st.session_state.dashboard_selected_years = (year_min, year_max)
+
+
+def reset_dashboard_filters():
+    st.session_state.selected_genres = []
+    st.session_state.dashboard_selected_language = "All"
+    st.session_state.dashboard_min_rating = 0.0
+    if year_min is not None:
+        st.session_state.dashboard_selected_years = (year_min, year_max)
+
+
+selected_genres_for_note = st.session_state.selected_genres
+genre_filter_note = ", ".join(selected_genres_for_note) or "All genres"
+language_filter_note = (
+    "All languages"
+    if st.session_state.dashboard_selected_language == "All"
+    else st.session_state.dashboard_selected_language
+)
+rating_filter_note = f"≥ {st.session_state.dashboard_min_rating:.1f}/10"
+if year_min is not None:
+    selected_years_for_note = st.session_state.dashboard_selected_years
+    year_filter_note = (
+        f"{selected_years_for_note[0]}–{selected_years_for_note[1]}"
+        if selected_years_for_note != (year_min, year_max)
+        else f"All ({year_min}–{year_max})"
+    )
+else:
+    year_filter_note = "Unavailable"
+
+filter_note_col, reset_col = st.columns([5, 1], gap="medium")
+with filter_note_col:
+    st.info(
+        "**Current filter values:** "
+        f"Genre: {genre_filter_note} | "
+        f"Language: {language_filter_note} | "
+        f"Minimum rating: {rating_filter_note} | "
+        f"Release year: {year_filter_note}"
+    )
+with reset_col:
+    st.button(
+        "Reset all filters",
+        key="reset_dashboard_filters",
+        on_click=reset_dashboard_filters,
+        width="stretch"
+    )
+
 
 # --------------------------------------------------
 # FILTERS - TOP OF THE PAGE
@@ -98,51 +164,38 @@ movie_genre_data = movie_genre_data.merge(
 
 st.subheader("🔎 Dashboard Filters")
 
-filter_col1, filter_col2, filter_col3, filter_col4 = st.columns(4, gap="medium")
+selected_genres = st.multiselect(
+    "Choose one or more genres",
+    options=available_genres,
+    key="selected_genres",
+    placeholder="Select genres..."
+)
+
+filter_col1, filter_col2, filter_col3 = st.columns(3, gap="medium")
 
 with filter_col1:
-    available_genres = sorted(
-        genres["genre_name"].dropna().unique().tolist()
-    )
-
-    selected_genres = st.multiselect(
-        "Choose one or more genres",
-        options=available_genres,
-        key="selected_genres",
-        placeholder="Select genres..."
+    selected_language = st.selectbox(
+        "Original Language",
+        available_languages,
+        key="dashboard_selected_language"
     )
 
 with filter_col2:
-    available_languages = ["All"] + sorted(
-        movies["original_language"].dropna().unique().tolist()
-    )
-
-    selected_language = st.selectbox(
-        "Original Language",
-        available_languages
-    )
-
-with filter_col3:
     min_rating = st.slider(
         "Minimum Rating",
         min_value=0.0,
         max_value=10.0,
-        value=0.0,
-        step=0.5
+        step=0.5,
+        key="dashboard_min_rating"
     )
 
-with filter_col4:
-    valid_years = movies["release_year"].dropna()
-
-    if not valid_years.empty:
-        year_min = int(valid_years.min())
-        year_max = int(valid_years.max())
-
+with filter_col3:
+    if year_min is not None:
         selected_years = st.slider(
             "Release Year",
             min_value=year_min,
             max_value=year_max,
-            value=(year_min, year_max)
+            key="dashboard_selected_years"
         )
     else:
         selected_years = None
