@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 import streamlit as st
 
 
@@ -30,17 +29,20 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 DB_PATH = BASE_DIR / "data" / "reel_insights.db"
 
 
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def load_data():
+    if not DB_PATH.is_file():
+        raise FileNotFoundError(f"Database file not found: {DB_PATH}")
+
     conn = sqlite3.connect(DB_PATH)
-
-    movies = pd.read_sql_query("SELECT * FROM movies", conn)
-    genres = pd.read_sql_query("SELECT * FROM genres", conn)
-    movie_genres = pd.read_sql_query("SELECT * FROM movie_genres", conn)
-    cast = pd.read_sql_query("SELECT * FROM cast", conn)
-    crew = pd.read_sql_query("SELECT * FROM crew", conn)
-
-    conn.close()
+    try:
+        movies = pd.read_sql_query("SELECT * FROM movies", conn)
+        genres = pd.read_sql_query("SELECT * FROM genres", conn)
+        movie_genres = pd.read_sql_query("SELECT * FROM movie_genres", conn)
+        cast = pd.read_sql_query("SELECT * FROM cast", conn)
+        crew = pd.read_sql_query("SELECT * FROM crew", conn)
+    finally:
+        conn.close()
 
     movies["release_date"] = pd.to_datetime(
         movies["release_date"], errors="coerce"
@@ -57,11 +59,12 @@ def load_data():
     return movies, genres, movie_genres, cast, crew
 
 
-try:
-    movies, genres, movie_genres, cast, crew = load_data()
-except Exception as error:
-    st.error(f"Unable to load database: {error}")
-    st.stop()
+with st.spinner("Loading dashboard data..."):
+    try:
+        movies, genres, movie_genres, cast, crew = load_data()
+    except (FileNotFoundError, sqlite3.Error, pd.errors.DatabaseError) as error:
+        st.error(f"Unable to load dashboard data: {error}")
+        st.stop()
 
 
 # --------------------------------------------------
@@ -95,7 +98,7 @@ movie_genre_data = movie_genre_data.merge(
 
 st.subheader("🔎 Dashboard Filters")
 
-filter_col1, filter_col2, filter_col3, filter_col4 = st.columns(4)
+filter_col1, filter_col2, filter_col3, filter_col4 = st.columns(4, gap="medium")
 
 with filter_col1:
     available_genres = ["All"] + sorted(
@@ -191,14 +194,44 @@ filtered_crew = crew[
 ]
 
 
-def format_large_currency(value):
+def format_compact_currency(value):
     if pd.isna(value):
         return "N/A"
 
-    billions = value / 1_000_000_000
-    millions = value / 1_000_000
+    magnitude = abs(value)
+    if magnitude >= 1_000_000_000:
+        amount, suffix = magnitude / 1_000_000_000, "B"
+    elif magnitude >= 1_000_000:
+        amount, suffix = magnitude / 1_000_000, "M"
+    elif magnitude >= 1_000:
+        amount, suffix = magnitude / 1_000, "K"
+    else:
+        return f"${value:,.0f}"
 
-    return f"${billions:,.2f} Billion | ${millions:,.2f} Million"
+    sign = "-" if value < 0 else ""
+    return f"{sign}${amount:,.2f}{suffix}"
+
+
+def format_full_currency(value):
+    if pd.isna(value):
+        return "N/A"
+    return f"${value:,.0f}"
+
+
+def render_chart(figure):
+    figure.update_layout(
+        autosize=True,
+        margin={"l": 20, "r": 20, "t": 55, "b": 20},
+        xaxis_automargin=True,
+        yaxis_automargin=True,
+    )
+    st.plotly_chart(
+        figure,
+        width="stretch",
+        config={"responsive": True, "displaylogo": False},
+    )
+
+
 # --------------------------------------------------
 # KPI CARDS
 # --------------------------------------------------
@@ -225,7 +258,7 @@ total_directors = filtered_crew.loc[
 
 total_genres = filtered_genres["genre_id"].nunique()
 
-kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+kpi1, kpi2, kpi3, kpi4 = st.columns(4, gap="medium")
 
 with kpi1:
     st.metric("🎬 Total Movies", f"{total_movies:,}")
@@ -233,25 +266,25 @@ with kpi1:
 with kpi2:
     st.metric(
         "💰 Total Revenue",
-        f"${total_revenue:,.0f}" if pd.notna(total_revenue) else "N/A"
+        format_compact_currency(total_revenue)
     )
-    st.caption(format_large_currency(total_revenue))
+    st.caption(f"Full amount: {format_full_currency(total_revenue)}")
 
 with kpi3:
     st.metric(
         "💵 Total Budget",
-        f"${total_budget:,.0f}" if pd.notna(total_budget) else "N/A"
+        format_compact_currency(total_budget)
     )
-    st.caption(format_large_currency(total_budget))
+    st.caption(f"Full amount: {format_full_currency(total_budget)}")
 
 with kpi4:
     st.metric(
         "📈 Total Profit",
-        f"${total_profit:,.0f}" if pd.notna(total_profit) else "N/A"
+        format_compact_currency(total_profit)
     )
-    st.caption(format_large_currency(total_profit))
+    st.caption(f"Full amount: {format_full_currency(total_profit)}")
 
-kpi5, kpi6, kpi7, kpi8 = st.columns(4)
+kpi5, kpi6, kpi7, kpi8 = st.columns(4, gap="medium")
 
 kpi5.metric(
     "⭐ Average Rating",
@@ -272,7 +305,7 @@ kpi8.metric("🎭 Total Genres", f"{total_genres:,}")
 st.divider()
 st.subheader("🏆 Movie Insights")
 
-insight1, insight2, insight3 = st.columns(3)
+insight1, insight2, insight3 = st.columns(3, gap="medium")
 
 with insight1:
     valid_revenue = filtered_movies.dropna(subset=["revenue"])
@@ -346,7 +379,7 @@ if not budget_revenue.empty:
         y="revenue",
         color="popularity",
         hover_name="title",
-        hover_data=["release_year", "vote_average"],
+        custom_data=["release_year", "vote_average", "popularity"],
         color_continuous_scale="Viridis",
         labels={
             "budget": "Budget ($)",
@@ -356,15 +389,23 @@ if not budget_revenue.empty:
         title="Movie Budget vs Revenue"
     )
 
+    fig_budget_revenue.update_traces(
+        hovertemplate=(
+            "<b>%{hovertext}</b><br>"
+            "Release year: %{customdata[0]:.0f}<br>"
+            "Budget: $%{x:,.0f}<br>"
+            "Revenue: $%{y:,.0f}<br>"
+            "Rating: %{customdata[1]:.1f}/10<br>"
+            "Popularity: %{customdata[2]:.2f}"
+            "<extra></extra>"
+        )
+    )
     fig_budget_revenue.update_layout(
         xaxis_title="Budget ($)",
         yaxis_title="Revenue ($)"
     )
 
-    st.plotly_chart(
-        fig_budget_revenue,
-        use_container_width=True
-    )
+    render_chart(fig_budget_revenue)
 else:
     st.info("No valid budget and revenue data available.")
 
@@ -395,7 +436,14 @@ if not top_revenue.empty:
 
     fig_top_revenue.update_traces(
         texttemplate="$%{text:,.0f}",
-        textposition="outside"
+        textposition="outside",
+        customdata=top_revenue[["release_year"]].to_numpy(),
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Revenue: $%{x:,.0f}<br>"
+            "Release year: %{customdata[0]:.0f}"
+            "<extra></extra>"
+        )
     )
 
     fig_top_revenue.update_layout(
@@ -404,10 +452,7 @@ if not top_revenue.empty:
         showlegend=False
     )
 
-    st.plotly_chart(
-        fig_top_revenue,
-        use_container_width=True
-    )
+    render_chart(fig_top_revenue)
 else:
     st.info("No revenue data available.")
 
@@ -449,10 +494,7 @@ if not genre_counts.empty:
         )
     )
 
-    st.plotly_chart(
-        fig_genre,
-        use_container_width=True
-    )
+    render_chart(fig_genre)
 
     st.success(
         f"Most common genre: **{most_common_genre['genre_name']}** "
@@ -487,15 +529,19 @@ if not revenue_by_year.empty:
         title="Total Movie Revenue by Release Year"
     )
 
+    fig_revenue_trend.update_traces(
+        hovertemplate=(
+            "Year: %{x:.0f}<br>"
+            "Total revenue: $%{y:,.0f}"
+            "<extra></extra>"
+        )
+    )
     fig_revenue_trend.update_layout(
         xaxis_title="Release Year",
         yaxis_title="Total Revenue ($)"
     )
 
-    st.plotly_chart(
-        fig_revenue_trend,
-        use_container_width=True
-    )
+    render_chart(fig_revenue_trend)
 else:
     st.info("No yearly revenue data available.")
 
@@ -519,15 +565,19 @@ if not rating_data.empty:
         title="Distribution of Movie Ratings"
     )
 
+    fig_rating.update_traces(
+        hovertemplate=(
+            "Rating: %{x:.1f}/10<br>"
+            "Movies: %{y}"
+            "<extra></extra>"
+        )
+    )
     fig_rating.update_layout(
         xaxis_title="Vote Average",
         yaxis_title="Number of Movies"
     )
 
-    st.plotly_chart(
-        fig_rating,
-        use_container_width=True
-    )
+    render_chart(fig_rating)
 else:
     st.info("No rating data available.")
 
@@ -549,20 +599,27 @@ if not popularity_data.empty:
         x="popularity",
         y="vote_count",
         hover_name="title",
+        custom_data=["vote_average"],
         color="vote_average",
         color_continuous_scale="Viridis",
         title="Popularity vs Vote Count"
     )
 
+    fig_popularity.update_traces(
+        hovertemplate=(
+            "<b>%{hovertext}</b><br>"
+            "Popularity: %{x:.2f}<br>"
+            "Vote count: %{y:,.0f}<br>"
+            "Rating: %{customdata[0]:.1f}/10"
+            "<extra></extra>"
+        )
+    )
     fig_popularity.update_layout(
         xaxis_title="Popularity",
         yaxis_title="Vote Count"
     )
 
-    st.plotly_chart(
-        fig_popularity,
-        use_container_width=True
-    )
+    render_chart(fig_popularity)
 else:
     st.info("No popularity and vote count data available.")
 
@@ -599,17 +656,20 @@ if not top_directors.empty:
 
     fig_directors.update_traces(
         textposition="inside",
-        textangle=0
+        textangle=0,
+        texttemplate="%{x:,.0f}",
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Number of movies: %{x:,.0f}"
+            "<extra></extra>"
+        )
     )
     fig_directors.update_layout(
         xaxis_title="Number of Movies",
         yaxis_title="Director"
     )
 
-    st.plotly_chart(
-        fig_directors,
-        use_container_width=True
-    )
+    render_chart(fig_directors)
 else:
     st.info("No director data available.")
 
@@ -652,7 +712,12 @@ if not profit_data.empty:
     
     fig_profit.update_traces(
         texttemplate='$%{x:,.0f}',
-        textposition='inside'
+        textposition='inside',
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Profit: $%{x:,.0f}"
+            "<extra></extra>"
+        )
     )
 
     fig_profit.update_layout(
@@ -660,10 +725,7 @@ if not profit_data.empty:
         yaxis_title="Movie"
     )
 
-    st.plotly_chart(
-        fig_profit,
-        use_container_width=True
-    )
+    render_chart(fig_profit)
 else:
     st.info("No valid financial data available.")
 
@@ -710,7 +772,12 @@ if not top_roi.empty:
 
     fig_roi.update_traces(
         texttemplate="%{text:.1f}%",
-        textposition="outside"
+        textposition="outside",
+        hovertemplate=(
+            "<b>%{y}</b><br>"
+            "Return on investment: %{x:.1f}%"
+            "<extra></extra>"
+        )
     )
 
     fig_roi.update_layout(
@@ -718,10 +785,7 @@ if not top_roi.empty:
         yaxis_title="Movie"
     )
 
-    st.plotly_chart(
-        fig_roi,
-        use_container_width=True
-    )
+    render_chart(fig_roi)
 else:
     st.info("No movies meet the ROI analysis criteria.")
 
