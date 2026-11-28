@@ -100,6 +100,13 @@ available_languages = ["All"] + sorted(
 valid_years = movies["release_year"].dropna()
 year_min = int(valid_years.min()) if not valid_years.empty else None
 year_max = int(valid_years.max()) if not valid_years.empty else None
+valid_popularity = movies["popularity"].dropna()
+popularity_min = (
+    float(valid_popularity.min()) if not valid_popularity.empty else None
+)
+popularity_max = (
+    float(valid_popularity.max()) if not valid_popularity.empty else None
+)
 
 if "selected_genres" not in st.session_state:
     st.session_state.selected_genres = []
@@ -112,6 +119,14 @@ if (
     and "dashboard_selected_years" not in st.session_state
 ):
     st.session_state.dashboard_selected_years = (year_min, year_max)
+if (
+    popularity_min is not None
+    and "dashboard_popularity_range" not in st.session_state
+):
+    st.session_state.dashboard_popularity_range = (
+        popularity_min,
+        popularity_max
+    )
 
 
 def reset_dashboard_filters():
@@ -120,6 +135,11 @@ def reset_dashboard_filters():
     st.session_state.dashboard_min_rating = 0.0
     if year_min is not None:
         st.session_state.dashboard_selected_years = (year_min, year_max)
+    if popularity_min is not None:
+        st.session_state.dashboard_popularity_range = (
+            popularity_min,
+            popularity_max
+        )
 
 
 selected_genres_for_note = st.session_state.selected_genres
@@ -140,6 +160,19 @@ if year_min is not None:
 else:
     year_filter_note = "Unavailable"
 
+if popularity_min is not None:
+    selected_popularity_for_note = st.session_state.dashboard_popularity_range
+    popularity_filter_note = (
+        f"All ({popularity_min:.2f}–{popularity_max:.2f})"
+        if selected_popularity_for_note == (popularity_min, popularity_max)
+        else (
+            f"{selected_popularity_for_note[0]:.2f}–"
+            f"{selected_popularity_for_note[1]:.2f}"
+        )
+    )
+else:
+    popularity_filter_note = "Unavailable"
+
 filter_note_col, reset_col = st.columns([5, 1], gap="medium")
 with filter_note_col:
     st.info(
@@ -147,7 +180,8 @@ with filter_note_col:
         f"Genre: {genre_filter_note} | "
         f"Language: {language_filter_note} | "
         f"Minimum rating: {rating_filter_note} | "
-        f"Release year: {year_filter_note}"
+        f"Release year: {year_filter_note} | "
+        f"Popularity: {popularity_filter_note}"
     )
 with reset_col:
     st.button(
@@ -426,6 +460,38 @@ budget_revenue = budget_revenue[
     (budget_revenue["budget"] > 0) &
     (budget_revenue["revenue"] > 0)
 ]
+has_budget_revenue = not budget_revenue.empty
+selected_popularity_range = (
+    (popularity_min, popularity_max)
+    if popularity_min is not None and popularity_max is not None
+    else None
+)
+
+if (
+    not budget_revenue.empty
+    and popularity_min is not None
+    and popularity_max is not None
+    and popularity_min < popularity_max
+):
+    selected_popularity_range = st.slider(
+        "Popularity color range",
+        min_value=popularity_min,
+        max_value=popularity_max,
+        step=0.1,
+        key="dashboard_popularity_range",
+        help="Adjust either handle to filter movies and update the color scale."
+    )
+    st.caption(
+        "Drag the handles to filter the points; the popularity color scale "
+        "updates to the selected range."
+    )
+    if selected_popularity_range != (popularity_min, popularity_max):
+        budget_revenue = budget_revenue[
+            budget_revenue["popularity"].between(
+                selected_popularity_range[0],
+                selected_popularity_range[1]
+            )
+        ]
 
 if not budget_revenue.empty:
     fig_budget_revenue = px.scatter(
@@ -436,6 +502,12 @@ if not budget_revenue.empty:
         hover_name="title",
         custom_data=["release_year", "vote_average", "popularity"],
         color_continuous_scale="Viridis",
+        range_color=(
+            selected_popularity_range
+            if selected_popularity_range is not None
+            and selected_popularity_range != (popularity_min, popularity_max)
+            else None
+        ),
         labels={
             "budget": "Budget ($)",
             "revenue": "Revenue ($)",
@@ -462,7 +534,10 @@ if not budget_revenue.empty:
 
     render_chart(fig_budget_revenue)
 else:
-    st.info("No valid budget and revenue data available.")
+    if has_budget_revenue:
+        st.info("No movies match the selected popularity range.")
+    else:
+        st.info("No valid budget and revenue data available.")
 
 
 # --------------------------------------------------
