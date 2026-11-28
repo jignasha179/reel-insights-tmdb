@@ -101,13 +101,15 @@ st.subheader("🔎 Dashboard Filters")
 filter_col1, filter_col2, filter_col3, filter_col4 = st.columns(4, gap="medium")
 
 with filter_col1:
-    available_genres = ["All"] + sorted(
+    available_genres = sorted(
         genres["genre_name"].dropna().unique().tolist()
     )
 
-    selected_genre = st.selectbox(
-        "Genre",
-        available_genres
+    selected_genres = st.multiselect(
+        "Choose one or more genres",
+        options=available_genres,
+        key="selected_genres",
+        placeholder="Select genres..."
     )
 
 with filter_col2:
@@ -152,9 +154,9 @@ with filter_col4:
 
 filtered_movies = movies.copy()
 
-if selected_genre != "All":
+if selected_genres:
     genre_movie_ids = movie_genre_data.loc[
-        movie_genre_data["genre_name"] == selected_genre,
+        movie_genre_data["genre_name"].isin(selected_genres),
         "movie_id"
     ].unique()
 
