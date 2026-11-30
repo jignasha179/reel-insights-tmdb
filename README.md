@@ -64,3 +64,7 @@ notebook working-directory setting.
 - Build meaningful data visualizations.
 - Develop an interactive Streamlit dashboard.
 - Explore predefined, filterable SQL analyses and export query results.
+
+## The Streamlit app
+
+- https://reel-insights-tmdb-78m9yr7vr3ljramsev7vvd.streamlit.app/
